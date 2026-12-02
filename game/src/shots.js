@@ -4,12 +4,12 @@
 // game at its best, so the frame is what a real game really looks like and
 // the same seed always gives the same frame.
 import { START_COINS, TOOL_SEED, TOOL_WATER } from './config.js';
-import { CROP_ORDER } from './crops.js';
+import { CROPS, CROP_ORDER } from './crops.js';
 import { endDay, harvestAt, plantAt, plotIndex, resetGarden, trowelAt, waterAt } from './garden.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 
 /** Plant `type` at (col, row) and set its growth to `growth` (0..1). */
-function stageCrop(garden, col, row, type, growth) {
+function stageCrop(garden, col, row, type, growth, golden) {
   const index = plotIndex(col, row);
   garden.seeds[type] = Math.max(garden.seeds[type], 1);
   plantAt(garden, index, type);
@@ -18,6 +18,10 @@ function stageCrop(garden, col, row, type, growth) {
     plot.crop.growth = growth;
     plot.crop.watered = true;
     plot.moisture = 90;
+    if (golden) {
+      plot.crop.careDays = CROPS[type].growDays;
+      plot.crop.ageDays = CROPS[type].growDays;
+    }
   }
 }
 
@@ -70,27 +74,30 @@ export function stageShot(name, garden) {
     playDays(garden, 7);
     garden.coins = 137;
     garden.dayTimeLeft = 22;
-    stageCrop(garden, 0, 0, 'starberry', 1);
+    garden.weather = 'sunny';
+    garden.order = { type: 'sunpetal', need: 3, have: 2, reward: 24 };
+    stageCrop(garden, 0, 0, 'starberry', 1, true);
     stageCrop(garden, 1, 0, 'sunpetal', 1);
     stageCrop(garden, 2, 0, 'rubyTomato', 0.8);
     stageCrop(garden, 3, 0, 'goldenCarrot', 0.45);
     stageCrop(garden, 4, 0, 'moonPumpkin', 0.2);
     stageCrop(garden, 5, 0, 'starberry', 0.05);
     stageCrop(garden, 0, 1, 'sunpetal', 0.65);
-    stageCrop(garden, 2, 1, 'rubyTomato', 1);
+    stageCrop(garden, 2, 1, 'rubyTomato', 1, true);
     stageCrop(garden, 4, 1, 'goldenCarrot', 0.9);
+    stageCrop(garden, 5, 1, 'frostberry', 0.5);
     stageCrop(garden, 1, 2, 'starberry', 0.35);
     stageCrop(garden, 3, 2, 'moonPumpkin', 0.55);
     garden.plots[plotIndex(5, 2)].weed = garden.plots[plotIndex(5, 2)].crop === null;
     const pestIndex = plotIndex(0, 3);
     if (!garden.plots[pestIndex].crop) stageCrop(garden, 0, 3, 'rubyTomato', 0.5);
     if (garden.plots[pestIndex].crop) garden.plots[pestIndex].crop.pest = true;
-    garden.basket = { starberry: 4, sunpetal: 3, rubyTomato: 2, goldenCarrot: 1, moonPumpkin: 0 };
+    garden.basket = { starberry: 4, sunpetal: 3, rubyTomato: 2, goldenCarrot: 1, moonPumpkin: 0, frostberry: 0 };
     garden.stats.harvested = 10;
     garden.stats.earned = garden.coins - START_COINS;
     garden.tool = TOOL_WATER;
-    mouse.x = 640;
-    mouse.y = 330;
+    mouse.x = 581;
+    mouse.y = 320;
     clearEffects(garden);
     return { screen: SCREEN_PLAY, best: 137, mouse };
   }
@@ -98,8 +105,10 @@ export function stageShot(name, garden) {
     playDays(garden, 13);
     garden.coins = 286;
     garden.dayTimeLeft = 30;
-    stageCrop(garden, 0, 0, 'moonPumpkin', 1);
-    stageCrop(garden, 1, 0, 'goldenCarrot', 1);
+    garden.weather = 'rain';
+    garden.order = { type: 'moonPumpkin', need: 2, have: 1, reward: 20 };
+    stageCrop(garden, 0, 0, 'moonPumpkin', 1, true);
+    stageCrop(garden, 1, 0, 'goldenCarrot', 1, true);
     stageCrop(garden, 2, 0, 'rubyTomato', 1);
     stageCrop(garden, 3, 0, 'sunpetal', 1);
     stageCrop(garden, 4, 0, 'starberry', 1);
@@ -107,9 +116,10 @@ export function stageShot(name, garden) {
     stageCrop(garden, 0, 1, 'goldenCarrot', 0.7);
     stageCrop(garden, 2, 1, 'starberry', 0.95);
     stageCrop(garden, 4, 1, 'rubyTomato', 0.6);
+    stageCrop(garden, 5, 1, 'frostberry', 0.4);
     stageCrop(garden, 1, 2, 'sunpetal', 0.4);
     stageCrop(garden, 3, 2, 'moonPumpkin', 0.3);
-    garden.basket = { starberry: 9, sunpetal: 7, rubyTomato: 6, goldenCarrot: 5, moonPumpkin: 2 };
+    garden.basket = { starberry: 9, sunpetal: 7, rubyTomato: 6, goldenCarrot: 5, moonPumpkin: 2, frostberry: 1 };
     garden.stats.harvested = 29;
     garden.stats.earned = garden.coins - START_COINS;
     garden.tool = TOOL_SEED;
@@ -121,12 +131,18 @@ export function stageShot(name, garden) {
   }
   if (name === 'end') {
     playDays(garden, 12);
+    garden.day = 24;
     garden.coins = START_COINS + garden.stats.earned;
-    garden.hearts = 0;
+    garden.hearts = 3;
     garden.over = true;
-    garden.festival = false;
+    garden.festival = true;
+    garden.stats.golden = 3;
+    garden.stats.ordersDone = 5;
+    stageCrop(garden, 0, 0, 'frostberry', 1, true);
     stageCrop(garden, 1, 0, 'sunpetal', 1);
+    stageCrop(garden, 2, 0, 'moonPumpkin', 0.9);
     stageCrop(garden, 3, 1, 'rubyTomato', 0.7);
+    stageCrop(garden, 4, 1, 'goldenCarrot', 1, true);
     clearEffects(garden);
     return { screen: SCREEN_OVER, best: garden.coins, mouse };
   }
@@ -135,6 +151,7 @@ export function stageShot(name, garden) {
   stageCrop(garden, 2, 0, 'sunpetal', 0.35);
   stageCrop(garden, 3, 0, 'rubyTomato', 0.1);
   stageCrop(garden, 2, 1, 'goldenCarrot', 0.25);
+  stageCrop(garden, 4, 1, 'frostberry', 0.15);
   garden.tool = TOOL_WATER;
   clearEffects(garden);
   return { screen: SCREEN_TITLE, best: 0, mouse };

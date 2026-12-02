@@ -1,6 +1,7 @@
-// The five crops of Sunpatch Garden. Each is an original variety with its own
+// The six crops of Sunpatch Garden. Each is an original variety with its own
 // look, grow time, seed price and harvest value. `season` is the season it loves:
-// harvesting it in that season pays double.
+// harvesting it in that season pays double. Every season has its own star:
+// Frostberry is winter's, so no season is ever a dead one.
 export const CROPS = {
   starberry: {
     id: 'starberry',
@@ -57,10 +58,24 @@ export const CROPS = {
     fruit: '#ff7b2f',
     blurb: 'The big one. Four days of patience.',
   },
+  frostberry: {
+    id: 'frostberry',
+    name: 'Frostberry',
+    seedCost: 7,
+    sellValue: 16,
+    growDays: 3,
+    season: 3, // Winter
+    leaf: '#4a7a8a',
+    fruit: '#bfe8ff',
+    blurb: 'Pale berries that only sweeten in the cold.',
+  },
 };
 
+/** A crop watered on every day of its life is Golden and pays this much more. */
+export const GOLDEN_MULTIPLIER = 1.5;
+
 /** The planting order shown in the seed belt, left to right. */
-export const CROP_ORDER = ['starberry', 'sunpetal', 'rubyTomato', 'goldenCarrot', 'moonPumpkin'];
+export const CROP_ORDER = ['starberry', 'sunpetal', 'rubyTomato', 'goldenCarrot', 'moonPumpkin', 'frostberry'];
 
 /** Growth stages a crop passes through, by progress 0..1. */
 export const STAGES = ['seed', 'sprout', 'growing', 'almost', 'ready'];

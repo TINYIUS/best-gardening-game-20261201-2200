@@ -55,6 +55,7 @@ function runGame() {
   let screen = SCREEN_TITLE;
   let accumulator = 0;
   let last = performance.now();
+  let lastDragIndex = -1;
   // A read-only handle for play-testing in the browser console.
   window.__sunpatch = { garden, get screen() { return screen; } };
 
@@ -121,10 +122,28 @@ function runGame() {
     }
   }
 
+  /** Hold and drag across the beds: the tool paints each bed it enters. */
+  function handleDrag() {
+    if (!input.mouseDown || screen !== SCREEN_PLAY) {
+      lastDragIndex = -1;
+      return;
+    }
+    const index = hoverPlotIndex({ x: input.mouseX, y: input.mouseY });
+    if (index < 0 || index === lastDragIndex) return;
+    lastDragIndex = index;
+    const events = useToolAt(garden, index);
+    if (events & EVENT_HARVEST) {
+      playHarvestSound(audio);
+      playCoinSound(audio);
+    } else if (garden.tool === TOOL_WATER) playWaterSound(audio);
+    else if (garden.tool === TOOL_TROWEL) playPestSound(audio);
+    else if (garden.tool === TOOL_SEED) playPlantSound(audio);
+  }
+
   function handleKeys() {
     if (takeKey(input, '1')) { garden.tool = TOOL_WATER; playWaterSound(audio); }
     if (takeKey(input, '2')) { garden.tool = TOOL_TROWEL; }
-    for (const key of ['3', '4', '5', '6', '7']) {
+    for (const key of ['3', '4', '5', '6', '7', '8']) {
       if (takeKey(input, key)) {
         const type = seedForKey(key);
         if (type) {
@@ -175,6 +194,7 @@ function runGame() {
     handleActions();
     handleKeys();
     handleClick();
+    handleDrag();
     tickEffects(garden, Math.min(0.05, accumulator));
     if (screen === SCREEN_PLAY) {
       const dayBefore = garden.day;

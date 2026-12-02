@@ -3,9 +3,11 @@
 import {
   DAY_SECONDS, GRID_COLS, GRID_ROWS, GRID_X, GRID_Y, PLOT_GAP, PLOT_SIZE, START_COINS, START_HEARTS, TOOL_SEED, TOOL_TROWEL, TOOL_WATER,
 } from './config.js';
-import { CROPS, CROP_ORDER, stageOf } from './crops.js';
+import { CROPS, CROP_ORDER, GOLDEN_MULTIPLIER, stageOf } from './crops.js';
 import { lastDay, seasonIndexOf } from './seasons.js';
 import { pickWeighted } from './random.js';
+import { rollWeather, weatherWaters, WEATHER_SUNNY } from './weather.js';
+import { deliverToOrder, newMarketOrder } from './orders.js';
 
 export const EVENT_NONE = 0;
 export const EVENT_OVER = 1;
@@ -29,9 +31,11 @@ export function createGarden(random) {
     dayTimeLeft: DAY_SECONDS,
     coins: START_COINS,
     hearts: START_HEARTS,
-    seeds: { starberry: 3, sunpetal: 2, rubyTomato: 2, goldenCarrot: 1, moonPumpkin: 1 },
-    basket: { starberry: 0, sunpetal: 0, rubyTomato: 0, goldenCarrot: 0, moonPumpkin: 0 },
+    seeds: { starberry: 3, sunpetal: 2, rubyTomato: 2, goldenCarrot: 1, moonPumpkin: 1, frostberry: 1 },
+    basket: { starberry: 0, sunpetal: 0, rubyTomato: 0, goldenCarrot: 0, moonPumpkin: 0, frostberry: 0 },
     plots,
+    weather: WEATHER_SUNNY,
+    order: newMarketOrder(random, 1),
     tool: TOOL_WATER,
     seedChoice: 'starberry',
     over: false,
@@ -39,7 +43,7 @@ export function createGarden(random) {
     toasts: [],
     particles: [],
     floaters: [],
-    stats: { planted: 0, harvested: 0, earned: 0, watered: 0, pestsCleared: 0 },
+    stats: { planted: 0, harvested: 0, earned: 0, watered: 0, pestsCleared: 0, golden: 0, ordersDone: 0 },
   };
 }
 
@@ -62,9 +66,17 @@ export function cropIsReady(plot) {
   return plot.crop !== null && !plot.crop.dead && plot.crop.growth >= 1;
 }
 
+/** A Golden crop: watered on every single day of its life. */
+export function cropIsGolden(crop) {
+  return (crop.ageDays ?? 0) > 0 && crop.careDays >= (crop.ageDays ?? 0);
+}
+
 export function harvestValue(garden, crop) {
   const def = CROPS[crop.type];
-  return seasonIndexOf(garden.day) === def.season ? def.sellValue * 2 : def.sellValue;
+  let value = def.sellValue;
+  if (seasonIndexOf(garden.day) === def.season) value *= 2;
+  if (cropIsGolden(crop)) value = Math.round(value * GOLDEN_MULTIPLIER);
+  return value;
 }
 
 /** A short floating message above the garden (toast). */
@@ -92,7 +104,7 @@ export function plantAt(garden, index, type) {
   if (!plot || plot.crop || plot.weed) return false;
   if ((garden.seeds[type] ?? 0) <= 0) return false;
   garden.seeds[type] -= 1;
-  plot.crop = { type, growth: 0, watered: false, dryStreak: 0, pest: false, pestDays: 0, dead: false };
+  plot.crop = { type, growth: 0, watered: false, dryStreak: 0, careDays: 0, ageDays: 0, pest: false, pestDays: 0, dead: false };
   plot.moisture = Math.max(plot.moisture, 40);
   garden.stats.planted += 1;
   const at = plotCenter(index);
@@ -146,19 +158,27 @@ export function trowelAt(garden, index) {
   return false;
 }
 
-/** Harvest a ready crop: coins in, one more in the basket. */
+/** Harvest a ready crop: coins in, one more in the basket, one toward the order. */
 export function harvestAt(garden, index) {
   const plot = garden.plots[index];
   if (!plot || !cropIsReady(plot)) return 0;
   const crop = plot.crop;
   const value = harvestValue(garden, crop);
+  const golden = cropIsGolden(crop);
   const bonus = value > CROPS[crop.type].sellValue;
   garden.coins += value;
   garden.basket[crop.type] += 1;
   garden.stats.harvested += 1;
   garden.stats.earned += value;
+  if (golden) garden.stats.golden += 1;
   const at = plotCenter(index);
-  floater(garden, at.x, at.y - 24, bonus ? `+${value} ★` : `+${value}`, '#b8860b');
+  floater(garden, at.x, at.y - 24, golden ? `+${value} ★ Golden!` : bonus ? `+${value} ★` : `+${value}`, '#b8860b');
+  const orderBonus = deliverToOrder(garden, crop.type);
+  if (orderBonus > 0) {
+    garden.coins += orderBonus;
+    toast(garden, `Market order filled! +${orderBonus} coins`, 'good');
+    floater(garden, at.x, at.y - 44, `Order +${orderBonus}`, '#b8860b');
+  }
   for (let i = 0; i < 10; i += 1) {
     garden.particles.push({
       x: at.x, y: at.y - 10, vx: (garden.random() - 0.5) * 140, vy: -40 - garden.random() * 90,
@@ -223,11 +243,18 @@ function loseHeart(garden, reason) {
  */
 export function endDay(garden) {
   let events = EVENT_NONE;
+  const skyWaters = weatherWaters(garden.weather);
   for (let i = 0; i < garden.plots.length; i += 1) {
     const plot = garden.plots[i];
     const crop = plot.crop;
     if (crop && !crop.dead) {
       const def = CROPS[crop.type];
+      if (skyWaters) {
+        // Rain or snow waters every bed for free.
+        crop.watered = true;
+        plot.moisture = 100;
+      }
+      crop.ageDays = (crop.ageDays ?? 0) + 1;
       if (crop.pest) {
         // Aphids chew the crop back; a second day with them kills it, so the
         // player has a full day to clear them with the trowel.
@@ -239,8 +266,21 @@ export function endDay(garden) {
           loseHeart(garden, 'Aphids ate a crop!');
         }
       } else if (crop.watered) {
+        const stageBefore = stageOf(crop.growth);
         crop.growth = Math.min(1, crop.growth + 1 / def.growDays);
+        crop.careDays = (crop.careDays ?? 0) + 1;
         crop.dryStreak = 0;
+        if (stageOf(crop.growth) > stageBefore) {
+          // Growth you can see: green sparkles where the crop just jumped a stage.
+          const at = plotCenter(i);
+          for (let s = 0; s < 6; s += 1) {
+            garden.particles.push({
+              x: at.x + (garden.random() - 0.5) * 60, y: at.y - 10 - garden.random() * 30,
+              vx: (garden.random() - 0.5) * 30, vy: -30 - garden.random() * 40,
+              life: 0.8, color: '#8be04e', size: 2.5 + garden.random() * 2,
+            });
+          }
+        }
       } else {
         crop.dryStreak += 1;
         if (crop.dryStreak >= 2) {
@@ -271,6 +311,9 @@ export function endDay(garden) {
   }
   garden.day += 1;
   garden.dayTimeLeft = DAY_SECONDS;
+  garden.weather = rollWeather(garden.random, garden.day);
+  garden.order = newMarketOrder(garden.random, garden.day);
+  if (garden.weather !== 'sunny') toast(garden, garden.weather === 'rain' ? 'Rain today — the sky waters your crops!' : 'Snow today — the sky waters your crops!', 'info');
   return events;
 }
 
